@@ -1,0 +1,68 @@
+name: Build Mimicer
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack the source
+        run: |
+          if [ -f Mimicer-Fabric-source.zip ]; then
+            unzip -o Mimicer-Fabric-source.zip -d project
+          else
+            mkdir project
+            cp -r build.gradle settings.gradle gradle.properties src project/
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.1'
+
+      - name: Build
+        shell: bash
+        working-directory: project
+        run: gradle build --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mimicer-Fabric-1.21.1
+          path: project/build/libs/Mimicer-Fabric-1.21.1.jar
+          if-no-files-found: error
+
+      - name: Check that a server starts with the mod
+        shell: bash
+        working-directory: project
+        run: |
+          mkdir -p run
+          echo "eula=true" > run/eula.txt
+          gradle runServer --no-daemon > server.log 2>&1 &
+          server=$!
+          for i in $(seq 1 90); do
+            sleep 5
+            if grep -q 'Done (' server.log; then
+              grep -q 'themimic_er' server.log && echo "OK: server started with the mod" && exit 0
+              break
+            fi
+            kill -0 $server 2>/dev/null || break
+          done
+          cat server.log
+          exit 1
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: logs
+          path: |
+            project/build.log
+            project/server.log
+          if-no-files-found: ignore
